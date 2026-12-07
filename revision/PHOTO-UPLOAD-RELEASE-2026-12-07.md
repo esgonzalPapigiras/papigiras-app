@@ -40,3 +40,9 @@ Final Android validation: signed AAB built successfully; `jarsigner -verify` pas
 - Artifact: `build/app/outputs/bundle/release/app-release.aab`
 - SHA-256: `7c9abaa8f8cbe0e15067f5ad62071f91373a448afa33afd9528593e8a346a0ac`
 - Initial build with `--no-pub` encountered stale integration-test plugin registration. A normal release build regenerated Flutter metadata and passed; no production source workaround was added.
+
+## Authorized release version (2026-12-07)
+
+User-provided store screenshots show iOS 1.1.4 and latest Android versionCode 17. This release uses Android 1.1.5+18 and Xcode Cloud default iOS marketing version 1.1.5. iOS retains CI_BUILD_NUMBER, independently of Android. This supersedes the earlier validation-only 1.1.3+17 artifact; its hash above is historical. Push to both main branches was explicitly authorized. Store submission is separate.
+
+Versioned Android release rebuilt and verified: manifest `versionName=1.1.5`, `versionCode=18`; signature verified; official API URL and verification route present in all three architectures. Current AAB SHA-256: `ecdd447a03e9b817b5276c10a349b5b324fd282f826af385474289220dc2bdda`. Xcode Cloud validator accepted a valid counter; native iOS archive runs in Xcode Cloud, not on this Windows host.

@@ -8,7 +8,7 @@ export PAPIGIRAS_API_URL="${PAPIGIRAS_API_URL:-https://stingray-app-9tqd9-djh6d.
 # Match the build number Xcode Cloud records in App Store Connect.
 : "${CI_BUILD_NUMBER:?Xcode Cloud build number is required}"
 # iOS Cloud marketing version is independent of the shared Android pubspec.
-ios_build_name="${PAPIGIRAS_BUILD_NAME:-1.1.4}"
+ios_build_name="${PAPIGIRAS_BUILD_NAME:-1.1.5}"
 case "$ios_build_name" in
   *[!0-9.]*) echo 'PAPIGIRAS_BUILD_NAME must be MAJOR.MINOR.PATCH.' >&2; exit 1 ;;
 esac
