@@ -7,6 +7,7 @@ import '../documents/internal_documents_repository.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import '../voice/hito_publish_progress.dart';
+import '../voice/hito_photo_uploader.dart';
 import '../voice/voice_note_draft.dart';
 import '../voice/voice_note_metadata.dart';
 import '../dto/json_fields.dart';
@@ -550,34 +551,13 @@ class CoordinatorProviders
     if (LabMode.fixturesForTests)
       return _fixtures.addHitoFoto(hito, tourId, imageFiles);
     final token = await _loadToken();
-    onProgress?.call(const HitoPublishProgress('Preparando fotos…'));
-    final request =
-        _ProgressMultipartRequest(
-            'POST',
-            LabApi.uri('/app/services/create-hito/fotos'),
-            onProgress: (sent, total) => onProgress?.call(
-              HitoPublishProgress(
-                sent == total
-                    ? 'Confirmando carga de fotos…'
-                    : 'Cargando fotos…',
-                fraction: sent / total,
-              ),
-            ),
-          )
-          ..fields['hitoId'] = hito.toString()
-          ..fields['tourId'] = tourId;
-    if (token != null) request.headers['Authorization'] = token;
-    for (final file in imageFiles) {
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'images',
-          await LabMedia.compressForUpload(file),
-          filename: '${file.name.split('.').first}.jpg',
-        ),
-      );
-    }
-    final response = await _http.send(request);
-    await response.stream.drain<void>();
+    await HitoPhotoUploader(_http).upload(
+      hitoId: hito,
+      tourId: tourId,
+      photos: imageFiles,
+      token: token,
+      onProgress: onProgress,
+    );
     notifyListeners();
   }
 

@@ -95,7 +95,11 @@ class LabApiClient extends http.BaseClient {
   }) => send(http.Request('GET', uri)..headers.addAll(headers));
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+  Future<http.StreamedResponse> send(
+    http.BaseRequest request, {
+    // Photo retries need the original cause; other callers retain their messages.
+    bool preserveTransportErrors = false,
+  }) async {
     if (!LabApi.permits(request.method, request.url)) {
       throw const SocketException(
         'LAB: solo se permite la API seleccionada al compilar',
@@ -179,6 +183,7 @@ class LabApiClient extends http.BaseClient {
         reasonPhrase: response.reasonPhrase,
       );
     } on SocketException {
+      if (preserveTransportErrors) rethrow;
       throw Exception(
         AppEnvironment.connected
             ? 'No se pudo conectar con Papigiras. Comprueba tu conexión e inténtalo de nuevo.'
@@ -187,6 +192,7 @@ class LabApiClient extends http.BaseClient {
             : 'El servidor Papigiras LAB no está disponible. Inicia el servidor local en tu Mac y vuelve a intentarlo.',
       );
     } on TimeoutException {
+      if (preserveTransportErrors) rethrow;
       throw Exception(
         AppEnvironment.connected
             ? 'Papigiras no respondió a tiempo. Comprueba el resultado antes de repetir la operación.'

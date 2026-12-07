@@ -261,6 +261,23 @@ class LabMedia {
     }
   }
 
+  /// Hito uploads use smaller JPEGs; other media and exports retain their policy.
+  static Future<Uint8List> compressHitoForUpload(native.XFile file) async {
+    final bytes = await file.readAsBytes();
+    final compressed = await FlutterImageCompress.compressWithList(
+      bytes,
+      minWidth: 1280,
+      minHeight: 1280,
+      quality: 70,
+      keepExif: false,
+      format: CompressFormat.jpeg,
+    );
+    if (compressed.isEmpty) {
+      throw const FormatException('No se pudo preparar la foto.');
+    }
+    return compressed;
+  }
+
   static Future<Uint8List> compressForUpload(native.XFile file) async {
     final bytes = await file.readAsBytes();
     return FlutterImageCompress.compressWithList(
