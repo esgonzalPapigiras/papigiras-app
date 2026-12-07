@@ -15,10 +15,12 @@ class HitoPhotoUploader {
     this.client, {
     Future<Uint8List> Function(XFile)? prepare,
     Future<void> Function(Duration)? delay,
+    this.maxAttempts = 3,
   }) : prepare = prepare ?? LabMedia.compressHitoForUpload,
        delay = delay ?? Future<void>.delayed;
 
   final LabApiClient client;
+  final int maxAttempts;
   final Future<Uint8List> Function(XFile) prepare;
   final Future<void> Function(Duration) delay;
 
@@ -113,7 +115,7 @@ class HitoPhotoUploader {
               photoMayBeSaved: uncertainEarlierAttempt,
             ),
           );
-          if (attempt >= 2 || !_temporary(error)) rethrow;
+          if (attempt + 1 >= maxAttempts || !_temporary(error)) rethrow;
           requireSession();
           onProgress?.call(
             HitoPublishProgress(

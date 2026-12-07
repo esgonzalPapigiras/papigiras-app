@@ -5,16 +5,21 @@ import 'package:papigiras_app/lab/media.dart';
 import 'package:papigiras_app/provider/coordinatorProvider.dart';
 import 'hito_publish_progress.dart';
 import 'voice_note_draft.dart';
+import 'verified_hito_upload.dart';
 export 'hito_publish_progress.dart';
 
 /// One submission owns one created hito. Retrying voice never recreates it.
 class HitoPublisher extends ChangeNotifier {
-  HitoPublisher(this.provider);
+  HitoPublisher(this.provider, {this.verifier});
+  final VerifiedHitoUpload? verifier;
+  bool get hasPendingSubmission => verifier?.pending ?? false;
+  bool get automaticVerificationPending => verifier?.retryPending ?? false;
   final CoordinatorProviders provider;
   bool busy = false;
   bool photosOutcomeUnknown = false;
   bool creationOutcomeUnknown = false;
-  bool get requiresReview => photosOutcomeUnknown || creationOutcomeUnknown;
+  bool get requiresReview =>
+      verifier == null && (photosOutcomeUnknown || creationOutcomeUnknown);
   int? createdHitoId;
   bool _photosComplete = false;
   bool _voiceComplete = false;
@@ -25,6 +30,10 @@ class HitoPublisher extends ChangeNotifier {
   bool _voiceAttempted = false;
 
   String get failureMessage {
+    if (verifier != null) {
+      if (hasPendingSubmission) return verifier!.message;
+      return 'No se envió el hito. No se pudo preparar el envío en este teléfono. Tus textos y archivos siguen aquí.';
+    }
     if (createdHitoId == null) {
       if (creationOutcomeUnknown) {
         return 'No pudimos confirmar si se guardó el hito. '
@@ -92,6 +101,37 @@ class HitoPublisher extends ChangeNotifier {
     VoiceNoteDraft? voice,
   }) async {
     if (busy || completed) return;
+    if (verifier != null) {
+      busy = true;
+      try {
+        await verifier!.run(
+          hito: hito,
+          photos: photos,
+          voice: voice,
+          onProgress: _progress,
+          onState: () {
+            if (verifier!.state?.state == 'saved')
+              createdHitoId = verifier!.state!.hitoId;
+            confirmedPhotos = verifier!.savedPhotos;
+            _totalPhotos = verifier!.totalPhotos;
+            if (!_disposed) notifyListeners();
+          },
+        );
+        completed = verifier!.finished;
+        if (completed)
+          _progress(
+            HitoPublishProgress(
+              'Hito y archivos guardados',
+              fraction: 1,
+              confirmedPhotos: confirmedPhotos,
+            ),
+          );
+      } finally {
+        busy = false;
+        if (!_disposed) notifyListeners();
+      }
+      return;
+    }
     if (requiresReview) throw StateError(failureMessage);
     if (voice != null &&
         (voice.duration <= Duration.zero ||

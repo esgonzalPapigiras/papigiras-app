@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:latlong2/latlong.dart';
+import 'package:papigiras_app/lab/mode.dart';
+import 'package:papigiras_app/voice/verified_hito_upload.dart';
+import 'package:papigiras_app/voice/hito_submission_store.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -88,7 +92,9 @@ class HitoAddCoordScreen extends StatefulWidget {
     this.initialLocation,
     this.asSheet = false,
     this.scrollController,
+    this.verification,
   });
+  final VerifiedHitoUpload? verification;
   final TourSales login;
   final CoordinatorProviders? provider;
   final VoiceRecorderPort? recorder;
@@ -101,13 +107,31 @@ class HitoAddCoordScreen extends StatefulWidget {
   State<HitoAddCoordScreen> createState() => _AddHitoScreenState();
 }
 
-class _AddHitoScreenState extends State<HitoAddCoordScreen> {
+class _AddHitoScreenState extends State<HitoAddCoordScreen>
+    with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
   final _title = TextEditingController();
   final _description = TextEditingController();
   late final CoordinatorProviders _provider =
       widget.provider ?? CoordinatorProviders(preserveHitoDraft: true);
-  late final HitoPublisher _publisher = HitoPublisher(_provider);
+  late final VerifiedHitoUpload? _verifier =
+      widget.verification ??
+      (LabMode.fixturesForTests
+          ? null
+          : VerifiedHitoUpload(
+              ProviderHitoSubmissionApi(_provider, widget.login.coordinatorId),
+              HitoSubmissionStore(
+                widget.login.coordinatorId,
+                widget.login.tourSalesId,
+              ),
+            ));
+  late final HitoPublisher _publisher = HitoPublisher(
+    _provider,
+    verifier: _verifier,
+  );
+  Timer? _verificationTimer;
+  bool _restoringPending = true;
+  bool _discardPendingOnExit = false;
   late final VoiceRecorderPort _recorder =
       widget.recorder ?? LocalVoiceRecorder();
   late final ImagePicker _picker = widget.picker ?? ImagePicker();
@@ -126,6 +150,8 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
   HitoLocationDraft? _position;
   int _locationRevision = 0;
   bool get _locked =>
+      _restoringPending ||
+      _publisher.hasPendingSubmission ||
       _publisher.busy ||
       _checkingSession ||
       _publisher.createdHitoId != null ||
@@ -146,16 +172,28 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
   Future<void> _requestClose() async {
     if (_closeBlocked || _confirmingClose) return;
     if (_hasDraft && !_publisher.completed) {
+      _verificationTimer?.cancel();
       _confirmingClose = true;
       final partial =
-          _publisher.createdHitoId != null || _publisher.requiresReview;
+          _publisher.createdHitoId != null ||
+          _publisher.requiresReview ||
+          _publisher.hasPendingSubmission;
       final discard = await showDialog<bool>(
         context: context,
         barrierColor: Colors.black38,
-        builder: (_) => PiloHitoDiscardDialog(partial: partial),
+        builder: (_) => PiloHitoDiscardDialog(
+          partial: partial,
+          persistentPending: _publisher.hasPendingSubmission,
+          onDiscardPending: () => _discardPendingOnExit = true,
+        ),
       );
       _confirmingClose = false;
-      if (!mounted || discard != true) return;
+      if (!mounted) return;
+      if (discard != true) {
+        _scheduleVerification();
+        return;
+      }
+      if (_discardPendingOnExit) await _verifier?.discard();
     }
     if (!mounted) return;
     FocusScope.of(context).unfocus();
@@ -167,8 +205,81 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _publisher.addListener(_changed);
+    unawaited(_restorePendingSubmission());
     unawaited(_restoreLocation());
+  }
+
+  Future<void> _restorePendingSubmission() async {
+    if (_verifier == null) {
+      _restoringPending = false;
+      return;
+    }
+    try {
+      final draft = await _verifier.restore();
+      if (!mounted || draft == null) return;
+      final request = draft.request;
+      ++_locationRevision;
+      setState(() {
+        _submitted = request;
+        _title.text = request.titulo;
+        _description.text = request.descripcion;
+        _photos
+          ..clear()
+          ..addAll(draft.photos);
+        _voice = draft.voice;
+        _position = HitoLocationDraft(
+          point: LatLng(
+            double.parse(request.latitud),
+            double.parse(request.longitud),
+          ),
+          label: request.ubicacion,
+        );
+        _locationReady = true;
+        _error = 'Retomando el envío guardado en este teléfono…';
+      });
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scheduleVerification(immediate: true, restored: true),
+      );
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _error =
+              'No se pudo abrir el envío pendiente del teléfono. No se enviará otro hito en su lugar.',
+        );
+    } finally {
+      if (mounted) setState(() => _restoringPending = false);
+    }
+  }
+
+  void _scheduleVerification({bool immediate = false, bool restored = false}) {
+    _verificationTimer?.cancel();
+    if (!mounted ||
+        !_publisher.hasPendingSubmission ||
+        (!restored && !_publisher.automaticVerificationPending))
+      return;
+    _verificationTimer = Timer(
+      immediate ? Duration.zero : const Duration(seconds: 10),
+      () {
+        if (!mounted) return;
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (_confirmingClose ||
+            _restoringPending ||
+            _publisher.busy ||
+            (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+          _scheduleVerification(restored: restored);
+          return;
+        }
+        unawaited(_publish());
+      },
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed)
+      _scheduleVerification(immediate: true);
   }
 
   void _changed() {
@@ -307,7 +418,8 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
   }
 
   Future<void> _publish() async {
-    if (_publisher.busy ||
+    if (_restoringPending ||
+        _publisher.busy ||
         _checkingSession ||
         _publisher.completed ||
         _recording ||
@@ -359,7 +471,9 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
               !await _provider.hasHitoSession(widget.login.coordinatorId));
       if (!mounted) return;
       setState(() {
-        if (_publisher.createdHitoId == null && !_publisher.requiresReview) {
+        if (_publisher.createdHitoId == null &&
+            !_publisher.requiresReview &&
+            !_publisher.hasPendingSubmission) {
           _submitted = null;
         }
         _error = _publisher.failureMessage;
@@ -371,6 +485,8 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
               '${_error!}\nTu cuenta no tiene permiso para publicar en esta gira. Conservamos tus textos y archivos.';
         }
       });
+      if (_publisher.automaticVerificationPending && !authorizationRejected)
+        _scheduleVerification();
       if (needsRenewal && !_publisher.requiresReview) {
         await WidgetsBinding.instance.endOfFrame;
         if (mounted) await _requestRenewal();
@@ -380,6 +496,8 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
 
   @override
   void dispose() {
+    _verificationTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _publisher.removeListener(_changed);
     _publisher.dispose();
     _title.dispose();
@@ -392,7 +510,10 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
         /* Best effort cleanup. */
       }
       try {
-        if (voice != null) await _recorder.discard(voice);
+        if (voice != null &&
+            !(_publisher.hasPendingSubmission &&
+                voice.file.path == _verifier?.draft?.voice?.file.path))
+          await _recorder.discard(voice);
       } catch (_) {
         /* No raw file errors. */
       }
@@ -835,7 +956,8 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
                 : FilledButton.icon(
                     key: const ValueKey('hito-add-publish'),
                     onPressed:
-                        _publisher.busy ||
+                        _restoringPending ||
+                            _publisher.busy ||
                             _checkingSession ||
                             _recording ||
                             _picking ||
@@ -850,7 +972,9 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
                     ),
                     icon: const Icon(Icons.check_rounded),
                     label: Text(
-                      _publisher.createdHitoId == null
+                      _publisher.hasPendingSubmission
+                          ? 'Verificar y continuar'
+                          : _publisher.createdHitoId == null
                           ? 'Publicar hito'
                           : 'Reintentar envío',
                     ),

@@ -5,9 +5,16 @@ import 'pilo_family_theme.dart';
 /// One draft guard for the sheet and the full-page composer. Cancelling never
 /// changes the draft; a partial upload must not be presented as a fresh draft.
 class PiloHitoDiscardDialog extends StatelessWidget {
-  const PiloHitoDiscardDialog({super.key, this.partial = false});
+  const PiloHitoDiscardDialog({
+    super.key,
+    this.partial = false,
+    this.persistentPending = false,
+    this.onDiscardPending,
+  });
 
   final bool partial;
+  final bool persistentPending;
+  final VoidCallback? onDiscardPending;
 
   @override
   Widget build(BuildContext context) => Theme(
@@ -22,11 +29,17 @@ class PiloHitoDiscardDialog extends StatelessWidget {
       contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
       actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       title: Text(
-        partial ? '¿Salir del hito?' : '¿Descartar este hito?',
+        persistentPending
+            ? '¿Pausar este envío?'
+            : partial
+            ? '¿Salir del hito?'
+            : '¿Descartar este hito?',
         style: PiloFamilyTheme.display(26),
       ),
       content: Text(
-        partial
+        persistentPending
+            ? 'Conservaremos el envío en este teléfono. Se verificará y continuará cuando abras Crear hito en esta gira. Lo guardado en el servidor no se elimina.'
+            : partial
             ? 'El envío no terminó por completo. Revisa la bitácora antes de volver a publicar. Los archivos pendientes de este formulario se descartarán.'
             : 'Se perderán los textos, archivos y la ubicación que elegiste para este hito.',
         style: const TextStyle(
@@ -45,8 +58,18 @@ class PiloHitoDiscardDialog extends StatelessWidget {
               FilledButton(
                 key: const ValueKey('hito-discard-keep'),
                 onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Seguir editando'),
+                child: Text(
+                  persistentPending ? 'Continuar envío' : 'Seguir editando',
+                ),
               ),
+              if (persistentPending && onDiscardPending != null)
+                TextButton(
+                  onPressed: () {
+                    onDiscardPending!();
+                    Navigator.of(context).pop(true);
+                  },
+                  child: const Text('Descartar solo los archivos pendientes'),
+                ),
               const SizedBox(height: 8),
               TextButton(
                 key: const ValueKey('hito-discard-confirm'),
@@ -57,7 +80,13 @@ class PiloHitoDiscardDialog extends StatelessWidget {
                   shape: const StadiumBorder(),
                 ),
                 onPressed: () => Navigator.of(context).pop(true),
-                child: Text(partial ? 'Salir' : 'Descartar'),
+                child: Text(
+                  persistentPending
+                      ? 'Guardar y salir'
+                      : partial
+                      ? 'Salir'
+                      : 'Descartar',
+                ),
               ),
             ],
           ),

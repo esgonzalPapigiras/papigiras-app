@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import '../voice/hito_publish_progress.dart';
 import '../voice/hito_photo_uploader.dart';
+import '../voice/hito_submission_status.dart';
 import '../voice/voice_note_draft.dart';
 import '../voice/voice_note_metadata.dart';
 import '../dto/json_fields.dart';
@@ -540,6 +541,56 @@ class CoordinatorProviders
     } else {
       throw Exception('Failed to load services');
     }
+  }
+
+  Future<HitoSubmissionStatus> _submissionRequest(
+    String method,
+    String id,
+    int tourId, {
+    RequestHito? hito,
+  }) async {
+    final token = await _loadToken();
+    if (token == null || token.isEmpty) throw const LabApiException(401);
+    final request = http.Request(
+      method,
+      LabApi.uri(
+        '/app/services/coordinator/hito-submissions/$id',
+        method == 'GET' ? {'tourId': '$tourId'} : null,
+      ),
+    );
+    request.headers['Authorization'] = token;
+    if (hito != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(hito.toJson());
+    }
+    final streamed = await _http.send(request, preserveTransportErrors: true);
+    final response = await http.Response.fromStream(streamed);
+    return HitoSubmissionStatus.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<HitoSubmissionStatus> hitoSubmissionStatus(String id, int tourId) =>
+      _submissionRequest('GET', id, tourId);
+  Future<HitoSubmissionStatus> createHitoSubmission(
+    String id,
+    RequestHito hito,
+  ) => _submissionRequest('POST', id, hito.idTour, hito: hito);
+  Future<void> uploadPreparedHitoPhoto(
+    int hitoId,
+    int tourId,
+    XFile file,
+  ) async {
+    await HitoPhotoUploader(
+      _http,
+      prepare: (file) => file.readAsBytes(),
+      maxAttempts: 1,
+    ).upload(
+      hitoId: hitoId,
+      tourId: '$tourId',
+      photos: [file],
+      token: await _loadToken(),
+    );
   }
 
   Future<void> addHitoFoto(
