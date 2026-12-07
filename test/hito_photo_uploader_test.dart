@@ -202,27 +202,30 @@ void main() {
     },
   );
 
-  test('lost response body retries safely', () async {
-    var calls = 0;
-    final client = LabApiClient(
-      transport: UploadTransport((_, __) async {
-        if (++calls == 1)
-          return http.StreamedResponse(
-            Stream.error(TimeoutException('lost body')),
-            200,
-          );
-        return response(200);
-      }),
-    );
-    addTearDown(client.close);
-    await HitoPhotoUploader(client, prepare: prepare, delay: noDelay).upload(
-      hitoId: 11,
-      tourId: '31',
-      photos: photos.take(1).toList(),
-      token: 'synthetic',
-    );
-    expect(calls, 2);
-  });
+  test(
+    'successful storage receipt remains confirmed if response body disconnects',
+    () async {
+      var calls = 0;
+      final client = LabApiClient(
+        transport: UploadTransport((_, __) async {
+          if (++calls == 1)
+            return http.StreamedResponse(
+              Stream.error(TimeoutException('lost body')),
+              200,
+            );
+          return response(200);
+        }),
+      );
+      addTearDown(client.close);
+      await HitoPhotoUploader(client, prepare: prepare, delay: noDelay).upload(
+        hitoId: 11,
+        tourId: '31',
+        photos: photos.take(1).toList(),
+        token: 'synthetic',
+      );
+      expect(calls, 1);
+    },
+  );
 
   test('session replacement during backoff prevents retry', () async {
     var calls = 0;

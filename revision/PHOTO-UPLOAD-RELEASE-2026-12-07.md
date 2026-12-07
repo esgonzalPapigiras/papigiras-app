@@ -41,7 +41,19 @@ flutter build appbundle --release --dart-define=PAPIGIRAS_API_URL=https://stingr
 Signed AAB built successfully with the existing local signing key. Signature verification passed (the Android signing certificate is self-signed). The artifact was not uploaded.
 
 - Path: `build/app/outputs/bundle/release/app-release.aab`
-- SHA-256: `292b56d9d2594eaaa45bbba6584062abc1bd5168a1992c72800b4dd3b3197652`
+- SHA-256: `13bf99f80447ac251dac350168312bd0f14deac5cfd980f90ea15bb185187db3`
 - Retains repository Android version `1.1.3+17`: this is a build-validation artifact, not a claim that build 17 is available for a new Play submission. Confirm the latest store code and rebuild with the next approved code before uploading.
 - Inspected compiled `libapp.so` for arm64-v8a, armeabi-v7a and x86_64: each contains the official HTTPS API URL, connected-mode transport message and new per-photo progress text; the local-only transport error branch is absent.
 - No physical device or production-account upload was performed.
+
+## Honest Spanish upload outcomes
+
+- A hito is described as saved only after the creation response returns a valid persisted ID. A lost creation response is described as unknown; attachments were not sent and automatic creation retries remain blocked.
+- Photo progress carries server-receipt counts independently of bytes sent. Reaching 100% transfer is not a storage receipt.
+- Partial failures show confirmed photos, the one photo whose result is uncertain (when applicable), and subsequent photos not sent. Explicit rejections and compression errors do not invent uncertainty. An uncertain earlier attempt is not erased by a later authorization rejection.
+- A successful photo endpoint response is a durable-storage receipt even if its empty response stream subsequently disconnects. This avoids a false error after acknowledged success.
+- Voice failures identify the voice note separately; confirmed photos remain confirmed. Session/permission explanations are appended without hiding the known save state.
+- The UI does not infer success from gallery counts or missing thumbnails. Unconfirmed is not presented as failed or lost.
+- Expanded regression suite: 102 tests passed, including receipt counts, lost creation response, partial failure, late rejection, voice-only failure, and the Spanish form error.
+
+Updated Android AAB rebuilt with the Spanish outcome changes; signature, production destination, connected mode, and receipt messages verified in all three compiled architectures. Static analysis: no issues.

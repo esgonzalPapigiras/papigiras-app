@@ -362,24 +362,13 @@ class _AddHitoScreenState extends State<HitoAddCoordScreen> {
         if (_publisher.createdHitoId == null && !_publisher.requiresReview) {
           _submitted = null;
         }
+        _error = _publisher.failureMessage;
         if (needsRenewal) {
-          _error = 'Tu sesión venció. Vuelve a ingresar; tu hito sigue aquí.';
+          _error =
+              '${_error!}\nTu sesión venció. Vuelve a ingresar para continuar.';
         } else if (authorizationRejected) {
           _error =
-              'Tu cuenta no tiene permiso para publicar en esta gira. Conservamos tus textos y archivos.';
-        } else if (_publisher.creationOutcomeUnknown) {
-          _error =
-              'No pudimos confirmar si se guardó el hito. Revisa la bitácora antes de volver a publicarlo.';
-        } else if (_publisher.photosOutcomeUnknown) {
-          _error =
-              'El hito quedó guardado, pero no pudimos confirmar las fotos. Revisa la bitácora antes de volver a adjuntarlas.';
-        } else if (_publisher.createdHitoId != null) {
-          _error =
-              'El hito quedó guardado, pero faltan archivos por enviar. Puedes reintentar sin crear otro hito.';
-        } else {
-          _submitted = null;
-          _error =
-              'No pudimos publicar el hito. Tus textos y archivos siguen aquí; vuelve a intentarlo.';
+              '${_error!}\nTu cuenta no tiene permiso para publicar en esta gira. Conservamos tus textos y archivos.';
         }
       });
       if (needsRenewal && !_publisher.requiresReview) {

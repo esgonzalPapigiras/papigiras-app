@@ -25,7 +25,7 @@ class _Provider extends CoordinatorProviders {
   final photoBatches = <List<XFile>>[];
   final voices = <VoiceNoteDraft>[];
   bool failCreate = false, failPhotos = false, failVoice = false;
-  bool uncertainCreate = false;
+  bool uncertainCreate = false, partialPhotos = false;
   Completer<void>? photosGate;
   ValueChanged<HitoPublishProgress>? photoProgress;
   @override
@@ -48,6 +48,16 @@ class _Provider extends CoordinatorProviders {
     onProgress?.call(
       const HitoPublishProgress('Cargando fotos…', fraction: .25),
     );
+    if (partialPhotos) {
+      onProgress?.call(
+        const HitoPublishProgress(
+          'Esperando confirmación',
+          confirmedPhotos: 1,
+          photoMayBeSaved: true,
+        ),
+      );
+      throw TimeoutException('technical');
+    }
     if (failPhotos) throw StateError('technical');
     await photosGate?.future;
   }
@@ -357,13 +367,37 @@ void main() {
       await tester.pumpAndSettle();
       await publish(tester);
       expect(
-        find.textContaining('no pudimos confirmar las fotos'),
+        find.textContaining('No pudimos confirmar cuántas fotos se guardaron'),
         findsOneWidget,
       );
       expect(find.text('Ver bitácora'), findsOneWidget);
       expect(key('hito-add-publish'), findsNothing);
       expect(provider.requests, hasLength(1));
       expect(provider.photoBatches, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'error distingue hito guardado, foto confirmada y foto incierta',
+    (tester) async {
+      provider.partialPhotos = true;
+      await show(tester);
+      await fill(tester);
+      await tester.tap(key('hito-add-gallery'));
+      await tester.pumpAndSettle();
+      await publish(tester);
+      expect(find.textContaining('El hito está guardado.'), findsOneWidget);
+      expect(
+        find.textContaining('Fotos confirmadas por el servidor: 1 de 2.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('No pudimos confirmar si se guardó la foto 2.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('technical'), findsNothing);
+      expect(find.text('Ver bitácora'), findsOneWidget);
+      expect(provider.requests, hasLength(1));
       expect(tester.takeException(), isNull);
     },
   );

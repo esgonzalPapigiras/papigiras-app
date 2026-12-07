@@ -51,6 +51,18 @@ class PiloHitoPublishingFeedback extends StatelessWidget {
                 ),
               ),
             ),
+            if (progress.confirmedPhotos != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Fotos confirmadas por el servidor: ${progress.confirmedPhotos}',
+                  key: const ValueKey('hito-confirmed-photo-count'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: PiloFamilyTheme.onDark,
+                  ),
+                ),
+              ),
             const SizedBox(height: 20),
             ClipRRect(
               borderRadius: BorderRadius.circular(8),

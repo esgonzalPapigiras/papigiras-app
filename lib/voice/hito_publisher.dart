@@ -18,6 +18,66 @@ class HitoPublisher extends ChangeNotifier {
   int? createdHitoId;
   bool _photosComplete = false;
   bool _voiceComplete = false;
+  int confirmedPhotos = 0;
+  int _totalPhotos = 0;
+  bool _hasPhotoReceipts = false;
+  bool _hasVoice = false;
+  bool _voiceAttempted = false;
+
+  String get failureMessage {
+    if (createdHitoId == null) {
+      if (creationOutcomeUnknown) {
+        return 'No pudimos confirmar si se guardó el hito. '
+            'No se enviaron las fotos ni la nota de voz. '
+            'Revisa la bitácora antes de volver a publicarlo para evitar duplicados.';
+      }
+      return 'No pudimos publicar el hito. No se confirmó su creación y '
+          'no se enviaron las fotos ni la nota de voz. '
+          'Tus textos y archivos siguen aquí.';
+    }
+    final parts = <String>['El hito está guardado.'];
+    if (_totalPhotos > 0) {
+      if (_hasPhotoReceipts || _photosComplete) {
+        parts.add(
+          'Fotos confirmadas por el servidor: $confirmedPhotos de $_totalPhotos.',
+        );
+        if (photosOutcomeUnknown) {
+          parts.add(
+            'No pudimos confirmar si se guardó la foto ${confirmedPhotos + 1}. '
+            'Puede haberse guardado aunque no recibimos respuesta.',
+          );
+          final notSent = _totalPhotos - confirmedPhotos - 1;
+          if (notSent > 0)
+            parts.add('Las $notSent fotos siguientes no se enviaron.');
+        } else if (!_photosComplete) {
+          parts.add(
+            'No se completó el envío de las ${_totalPhotos - confirmedPhotos} fotos restantes.',
+          );
+        }
+      } else if (photosOutcomeUnknown) {
+        parts.add(
+          'No pudimos confirmar cuántas fotos se guardaron. '
+          'Esto no significa que se hayan perdido todas.',
+        );
+      } else {
+        parts.add('El envío de las fotos no se completó.');
+      }
+    }
+    if (_hasVoice && !_voiceComplete) {
+      parts.add(
+        _voiceAttempted
+            ? 'No pudimos confirmar si se guardó la nota de voz.'
+            : 'La nota de voz todavía no se envió.',
+      );
+    }
+    parts.add(
+      requiresReview
+          ? 'Revisa la bitácora antes de volver a adjuntar archivos. No crees otro hito.'
+          : 'Puedes reintentar los archivos pendientes sin crear otro hito.',
+    );
+    return parts.join('\n');
+  }
+
   bool completed = false;
   bool _disposed = false;
   HitoPublishProgress progress = const HitoPublishProgress('Preparando hito…');
@@ -32,14 +92,15 @@ class HitoPublisher extends ChangeNotifier {
     VoiceNoteDraft? voice,
   }) async {
     if (busy || completed) return;
-    if (requiresReview)
-      throw StateError('Revisa las fotos del hito guardado en la bitácora.');
+    if (requiresReview) throw StateError(failureMessage);
     if (voice != null &&
         (voice.duration <= Duration.zero ||
             voice.duration > const Duration(seconds: 60) ||
             voice.byteLength > 2097152)) {
       throw ArgumentError('La nota de voz debe durar hasta 60 segundos.');
     }
+    _totalPhotos = photos.length;
+    _hasVoice = voice != null;
     busy = true;
     try {
       if (createdHitoId == null) {
@@ -69,9 +130,18 @@ class HitoPublisher extends ChangeNotifier {
             photos,
             onProgress: (value) {
               if (value.fraction != null) sending = true;
+              final receipts = value.confirmedPhotos;
+              if (receipts != null) {
+                _hasPhotoReceipts = true;
+                if (receipts > confirmedPhotos) confirmedPhotos = receipts;
+                photosOutcomeUnknown =
+                    value.photoMayBeSaved && receipts >= confirmedPhotos;
+              }
               _progress(value);
             },
           );
+          confirmedPhotos = photos.length;
+          photosOutcomeUnknown = false;
           _photosComplete = true;
         } catch (error) {
           // An explicit authorization rejection occurs before photo handling.
@@ -79,13 +149,15 @@ class HitoPublisher extends ChangeNotifier {
           final rejectedAuth =
               error is LabApiException &&
               (error.statusCode == 401 || error.statusCode == 403);
-          photosOutcomeUnknown = sending && !rejectedAuth;
+          if (!_hasPhotoReceipts)
+            photosOutcomeUnknown = sending && !rejectedAuth;
           rethrow;
         }
       } else {
         _photosComplete = true;
       }
       if (voice != null && !_voiceComplete) {
+        _voiceAttempted = true;
         await provider.addHitoVoice(
           createdHitoId!,
           hito.idTour,

@@ -41,24 +41,32 @@ class HitoPhotoUploader {
       onProgress?.call(
         HitoPublishProgress(
           'Preparando foto ${index + 1} de ${photos.length}…',
+          confirmedPhotos: index,
         ),
       );
       // Do not recompress on retry or retain all ten images in memory.
       final bytes = await prepare(photos[index]);
+      var uncertainEarlierAttempt = false;
       for (var attempt = 0; ; attempt++) {
+        var sentAnyBytes = false;
         requireSession();
         final request =
-            _PhotoRequest(
-                LabApi.uri('/app/services/create-hito/fotos'),
-                (sent, total) => onProgress?.call(
+            _PhotoRequest(LabApi.uri('/app/services/create-hito/fotos'), (
+                sent,
+                total,
+              ) {
+                sentAnyBytes = sentAnyBytes || sent > 0;
+                onProgress?.call(
                   HitoPublishProgress(
                     sent == total
-                        ? 'Confirmando foto ${index + 1} de ${photos.length}…'
-                        : 'Cargando foto ${index + 1} de ${photos.length}…',
+                        ? 'Esperando confirmación de foto ${index + 1} de ${photos.length}…'
+                        : 'Enviando foto ${index + 1} de ${photos.length}…',
                     fraction: (index + sent / total) / photos.length,
+                    confirmedPhotos: index,
+                    photoMayBeSaved: uncertainEarlierAttempt || sentAnyBytes,
                   ),
-                ),
-              )
+                );
+              })
               ..fields['hitoId'] = '$hitoId'
               ..fields['tourId'] = tourId
               ..files.add(
@@ -74,15 +82,45 @@ class HitoPhotoUploader {
             request,
             preserveTransportErrors: true,
           );
-          await response.stream.drain<void>();
+          // This endpoint confirms durable storage with HTTP 200 and no payload.
+          // A later body-stream failure cannot undo an explicit success receipt.
+          try {
+            await response.stream.drain<void>();
+          } catch (_) {
+            // The photo is still confirmed; do not manufacture an upload failure.
+          }
+          onProgress?.call(
+            HitoPublishProgress(
+              'Foto ${index + 1} de ${photos.length} confirmada',
+              fraction: (index + 1) / photos.length,
+              confirmedPhotos: index + 1,
+            ),
+          );
           break;
         } catch (error) {
+          // A later rejection cannot disprove that an earlier attempt was saved.
+          final rejected =
+              error is LabApiException &&
+              error.statusCode >= 400 &&
+              error.statusCode < 500 &&
+              error.statusCode != 408;
+          uncertainEarlierAttempt =
+              uncertainEarlierAttempt || (sentAnyBytes && !rejected);
+          onProgress?.call(
+            HitoPublishProgress(
+              'Envío de foto ${index + 1} de ${photos.length} interrumpido',
+              confirmedPhotos: index,
+              photoMayBeSaved: uncertainEarlierAttempt,
+            ),
+          );
           if (attempt >= 2 || !_temporary(error)) rethrow;
           requireSession();
           onProgress?.call(
             HitoPublishProgress(
               'Reintentando foto ${index + 1} de ${photos.length}…',
               fraction: index / photos.length,
+              confirmedPhotos: index,
+              photoMayBeSaved: uncertainEarlierAttempt,
             ),
           );
           await delay(Duration(seconds: attempt + 1));
